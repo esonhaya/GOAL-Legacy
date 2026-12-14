@@ -117,6 +117,20 @@ test('Pre-Match and post-Match keep the player loop reachable', async ({ page },
   await expect(page.getByText('CAREER IMPACT', { exact: true })).toBeVisible();
   await expect(page.locator('.post-match-next')).toContainText('Next step');
   await expect(page.getByRole('link', { name: 'Career Home', exact: true }).first()).toBeVisible();
+  const replay = page.locator('[data-match-replay]');
+  await expect(replay.getByRole('heading', { name: 'Follow the match' })).toBeVisible();
+  await expect(replay.locator('[data-replay-controls]')).toBeVisible();
+  await expect(replay.getByRole('button', { name: 'Play replay' })).toBeEnabled();
+  await replay.getByRole('button', { name: '2×', exact: true }).click();
+  await expect(replay.getByRole('button', { name: '2×', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await replay.getByRole('button', { name: 'Play replay' }).click();
+  await expect(replay.getByRole('button', { name: 'Pause replay' })).toBeEnabled();
+  await replay.getByRole('button', { name: 'Pause replay' }).click();
+  await replay.getByRole('button', { name: 'Full time', exact: true }).click();
+  await expect(replay.locator('[data-replay-clock]')).toContainText('Full time');
+  const finalScore = (await page.locator('.match-header .scoreline span').innerText()).split('—');
+  await expect(replay.locator('[data-replay-home-score]')).toHaveText(finalScore[0].trim());
+  await expect(replay.locator('[data-replay-away-score]')).toHaveText(finalScore[1].trim());
   await expectNoPageOverflow(page);
   await saveReleaseScreenshot(page, testInfo, 'post-match');
 

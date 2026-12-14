@@ -2513,9 +2513,72 @@ final class WebApplication
         $yourMatch = '<div class="match-player"><img class="portrait portrait-medium" src="' . WebView::e($this->portraitUrl($saveId, $career->playerId()->value(), 'matchday', 128)) . '" alt="Player portrait"><div>' . $captainPanel . $participation . ($appeared ? '<div class="stat-grid compact">' . WebView::stat('Minutes', $performance['minutes'] ?? 0) . WebView::stat('Rating', $this->rating($performance['rating'] ?? null)) . '</div>' : '') . '</div></div>' . $contributionStats . $decision . $potm;
         $postMatch = (array) ($view['post_match'] ?? []); $postMatch['performance'] = $performance;
         $resultLabel = strtoupper((string) ($view['perspective_result'] ?? 'result'));
-        $body = $this->careerIdentityFromSummary($snapshot['summary']) . '<div class="match-header match-result-' . WebView::e(strtolower($resultLabel)) . '" data-match-result="' . WebView::e($resultLabel) . '"><div class="eyebrow">FINAL RESULT · ' . WebView::e($view['competition'] ?? '') . '</div><p>' . WebView::e($view['date'] ?? '') . '</p><div class="scoreline" role="group" aria-label="Final score"><strong>' . WebView::e($view['home_club'] ?? '') . '</strong><span>' . WebView::e($result['home_goals'] ?? 0) . ' — ' . WebView::e($result['away_goals'] ?? 0) . '</span><strong>' . WebView::e($view['away_club'] ?? '') . '</strong></div><div class="result-badge" aria-label="Result: ' . WebView::e($resultLabel) . '">' . WebView::e($resultLabel) . '</div>' . $cupContext . '</div><div class="match-grid"><div>' . WebView::section('YOUR MATCH', (string) ($performance['player_name'] ?? 'Player'), $yourMatch) . $landmarkPanel . $comebackPanel . $ratingPanel . WebView::section('YOUR MOMENTS', 'Player impact', $playerMoments === '' ? WebView::emptyState($momentsEmpty) : '<ul class="fixture-list">' . $playerMoments . '</ul>') . WebView::section('MATCH STORY', 'Match timeline', $highlights === '' ? WebView::emptyState('No highlights recorded.') : '<ul class="fixture-list">' . $highlights . '</ul>') . '</div><aside>' . WebView::section('POST-MATCH', 'Updated context', $this->postMatch($postMatch)) . WebView::section('CAREER IMPACT', 'What changed', $impactHtml) . '</aside></div><div class="post-match-next"><p><strong>Next step:</strong> Continue from Career Home when you are ready.</p></div><div class="form-actions">' . WebView::link('home', ['save' => $saveId], 'Career Home', 'button button-primary') . WebView::link('training', ['save' => $saveId], 'Training') . '</div>';
+        $replayPanel = WebView::section('MATCH REPLAY', 'Follow the match', $this->matchReplay($database, $match, $view, $result), 'match-replay-panel');
+        $body = $this->careerIdentityFromSummary($snapshot['summary']) . '<div class="match-header match-result-' . WebView::e(strtolower($resultLabel)) . '" data-match-result="' . WebView::e($resultLabel) . '"><div class="eyebrow">FINAL RESULT · ' . WebView::e($view['competition'] ?? '') . '</div><p>' . WebView::e($view['date'] ?? '') . '</p><div class="scoreline" role="group" aria-label="Final score"><strong>' . WebView::e($view['home_club'] ?? '') . '</strong><span>' . WebView::e($result['home_goals'] ?? 0) . ' — ' . WebView::e($result['away_goals'] ?? 0) . '</span><strong>' . WebView::e($view['away_club'] ?? '') . '</strong></div><div class="result-badge" aria-label="Result: ' . WebView::e($resultLabel) . '">' . WebView::e($resultLabel) . '</div>' . $cupContext . '</div>' . $replayPanel . '<div class="match-grid"><div>' . WebView::section('YOUR MATCH', (string) ($performance['player_name'] ?? 'Player'), $yourMatch) . $landmarkPanel . $comebackPanel . $ratingPanel . WebView::section('YOUR MOMENTS', 'Player impact', $playerMoments === '' ? WebView::emptyState($momentsEmpty) : '<ul class="fixture-list">' . $playerMoments . '</ul>') . WebView::section('MATCH STORY', 'Match timeline', $highlights === '' ? WebView::emptyState('No highlights recorded.') : '<ul class="fixture-list">' . $highlights . '</ul>') . '</div><aside>' . WebView::section('POST-MATCH', 'Updated context', $this->postMatch($postMatch)) . WebView::section('CAREER IMPACT', 'What changed', $impactHtml) . '</aside></div><div class="post-match-next"><p><strong>Next step:</strong> Continue from Career Home when you are ready.</p></div><div class="form-actions">' . WebView::link('home', ['save' => $saveId], 'Career Home', 'button button-primary') . WebView::link('training', ['save' => $saveId], 'Training') . '</div>';
 
         return $this->html('Matchday', $body, $saveId, 'home', 200, $session);
+    }
+
+    /** @param array<string, mixed> $view @param array<string, mixed> $result */
+    private function matchReplay(DatabaseInterface $database, GameMatch $match, array $view, array $result): string
+    {
+        $timeline = array_values(array_filter((array) ($view['timeline'] ?? []), 'is_array'));
+        $playerIds = [];
+        foreach ($timeline as $event) {
+            foreach ([$event['player_id'] ?? null, $event['assist_player_id'] ?? null] as $playerId) {
+                if (is_string($playerId) && $playerId !== '') { $playerIds[] = $playerId; }
+            }
+            $data = is_array($event['data'] ?? null) ? $event['data'] : [];
+            foreach (['incoming_player_id', 'outgoing_player_id'] as $key) {
+                if (is_string($data[$key] ?? null) && $data[$key] !== '') { $playerIds[] = $data[$key]; }
+            }
+        }
+        $playersById = [];
+        foreach ((new PlayerRepository($database))->byIds(array_values(array_unique($playerIds))) as $player) {
+            $playersById[$player->id()->value()] = $player->preferredName();
+        }
+        $clubsById = [
+            $match->homeClubId()->value() => (string) ($view['home_club'] ?? 'Home'),
+            $match->awayClubId()->value() => (string) ($view['away_club'] ?? 'Away'),
+        ];
+        $events = '';
+        $endMinute = 90;
+        foreach ($timeline as $event) {
+            $minute = max(0, min(120, (int) ($event['minute'] ?? 0)));
+            $endMinute = max($endMinute, $minute);
+            $type = (string) ($event['type'] ?? '');
+            $data = is_array($event['data'] ?? null) ? $event['data'] : [];
+            $playerId = is_string($event['player_id'] ?? null) ? $event['player_id'] : '';
+            $assistId = is_string($event['assist_player_id'] ?? null) ? $event['assist_player_id'] : '';
+            $playerName = $playersById[$playerId] ?? null;
+            $clubName = $clubsById[(string) ($event['club_id'] ?? '')] ?? 'Match officials';
+            $score = is_array($event['score_after'] ?? null) ? $event['score_after'] : [];
+            $homeScore = max(0, (int) ($score['home'] ?? 0));
+            $awayScore = max(0, (int) ($score['away'] ?? 0));
+            $description = match ($type) {
+                'goal' => (($data['set_piece'] ?? null) === 'penalty' ? 'Penalty goal' : 'Goal') . ' — ' . ($playerName ?? $clubName) . ' for ' . $clubName
+                    . ($assistId !== '' ? ' · assisted by ' . ($playersById[$assistId] ?? 'a teammate') : '') . ' · ' . $homeScore . '–' . $awayScore,
+                'penalty_missed' => 'Penalty missed — ' . ($playerName ?? $clubName) . ' (' . $clubName . ')',
+                'yellow_card' => 'Yellow card — ' . ($playerName ?? $clubName) . ' (' . $clubName . ')',
+                'red_card' => 'Red card — ' . ($playerName ?? $clubName) . ' (' . $clubName . ')',
+                'substitution' => 'Substitution — ' . ($playersById[(string) ($data['incoming_player_id'] ?? $playerId)] ?? 'Player')
+                    . ' on for ' . ($playersById[(string) ($data['outgoing_player_id'] ?? '')] ?? 'Player') . ' (' . $clubName . ')',
+                default => CareerLabels::value($type, 'Match event') . ' — ' . ($playerName ?? $clubName),
+            };
+            $events .= '<li data-replay-event data-minute="' . $minute . '" data-home-score="' . $homeScore . '" data-away-score="' . $awayScore . '"><time>' . $minute . '′</time><span data-replay-copy>' . WebView::e($description) . '</span></li>';
+        }
+        $events = $events === '' ? '<li class="match-replay-empty">No event timeline was recorded for this Match.</li>' : $events;
+        $homeScore = max(0, (int) ($result['home_goals'] ?? 0));
+        $awayScore = max(0, (int) ($result['away_goals'] ?? 0));
+
+        return '<div class="match-replay" data-match-replay data-end-minute="' . $endMinute . '" data-home-name="' . WebView::e($view['home_club'] ?? 'Home') . '" data-away-name="' . WebView::e($view['away_club'] ?? 'Away') . '">'
+            . '<div class="match-replay-scoreboard" role="group" aria-label="Match replay scoreboard"><strong>' . WebView::e($view['home_club'] ?? 'Home') . '</strong><span><span data-replay-home-score>' . $homeScore . '</span> — <span data-replay-away-score>' . $awayScore . '</span></span><strong>' . WebView::e($view['away_club'] ?? 'Away') . '</strong></div>'
+            . '<p class="match-replay-clock" data-replay-clock role="status" aria-live="polite">' . $endMinute . '′ · Full time</p>'
+            . '<p class="match-replay-commentary" data-replay-commentary role="status" aria-live="polite">Final score: ' . $homeScore . '–' . $awayScore . '.</p>'
+            . '<div class="match-replay-controls" data-replay-controls hidden><div class="match-replay-actions"><button class="button button-primary" type="button" data-replay-play aria-label="Play replay">Play replay</button><button class="button button-secondary" type="button" data-replay-pause aria-label="Pause replay" disabled>Pause</button><button class="button button-secondary" type="button" data-replay-full-time>Full time</button></div>'
+            . '<fieldset class="match-replay-speeds"><legend>Replay speed</legend><div class="match-replay-actions" role="group" aria-label="Replay speed"><button class="button button-secondary" type="button" data-replay-speed="1" aria-pressed="true">1×</button><button class="button button-secondary" type="button" data-replay-speed="2" aria-pressed="false">2×</button><button class="button button-secondary" type="button" data-replay-speed="4" aria-pressed="false">4×</button></div></fieldset>'
+            . '<label class="match-replay-scrubber">Match minute<input type="range" min="0" max="' . $endMinute . '" value="' . $endMinute . '" step="1" data-replay-scrubber aria-valuetext="' . $endMinute . ' minutes"></label></div>'
+            . '<ol class="match-replay-events" aria-label="Match commentary">' . $events . '</ol><noscript><p class="muted">Interactive replay controls need JavaScript. The full-time score and recorded events remain available here.</p></noscript></div>';
     }
 
     /** @param array<string,mixed> $view @param array<string,mixed> $session */

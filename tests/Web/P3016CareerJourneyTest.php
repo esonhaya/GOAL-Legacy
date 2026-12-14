@@ -114,6 +114,9 @@ final class P3016CareerJourneyTest extends TestCase
             $postMatch = $runner->get('matchday', ['save' => $saveId, 'match' => $next['match_id']]);
             self::assertSame(200, $postMatch['status']);
             self::assertStringContainsString('YOUR MATCH', $postMatch['body']);
+            self::assertStringContainsString('data-match-replay', $postMatch['body']);
+            self::assertStringContainsString('data-replay-scrubber', $postMatch['body']);
+            self::assertStringContainsString('Replay speed', $postMatch['body']);
             $afterMatchDml = (int) $database->connection()->query('SELECT total_changes()')->fetchColumn();
             $refreshed = $runner->get('matchday', ['save' => $saveId, 'match' => $next['match_id']]);
             self::assertSame($afterMatchDml, (int) $database->connection()->query('SELECT total_changes()')->fetchColumn());

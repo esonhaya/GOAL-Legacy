@@ -76,7 +76,7 @@ final class WebView
         $back = $saveId === null ? self::link('menu', [], 'Main Menu', 'brand-link') : self::link('home', ['save' => $saveId], 'GOAL: LEGACY', 'brand-link');
 
         return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            . '<title>' . self::e($title) . ' · GOAL: Legacy</title><link rel="stylesheet" href="/assets/app.css"></head><body class="app-body">'
+            . '<title>' . self::e($title) . ' · GOAL: Legacy</title><link rel="stylesheet" href="/assets/app.css"><script src="/assets/app.js" defer></script></head><body class="app-body">'
             . '<a class="skip-link" href="#main-content">Skip to main content</a>'
             . '<header class="topbar"><div class="topbar-inner"><div class="brand-area">' . $back . ($saveId === null ? '' : '<span class="brand-context">CAREER</span>') . '</div><nav class="main-nav" aria-label="Career navigation">' . $navigation . '</nav></div></header>'
             . '<main id="main-content" class="page-shell">' . $flashHtml . $content . '</main>'

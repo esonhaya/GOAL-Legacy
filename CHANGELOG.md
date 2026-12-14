@@ -1,5 +1,11 @@
 # GOAL: Legacy Changelog
 
+## v0.4.0 — Enhanced Career
+- Generate match scores from seeded, player-attributed shot attempts and reconcile goals, shots on target, saves, assists, cards, and score-by-event highlights.
+- Add pre-match role preference, persisted match squads and player performance, team match statistics, varied commentary, half-time/full-time controls, and 8× replay.
+- Improve match and career navigation on narrow screens, with responsive squad, statistics, and replay layouts.
+- Keep the existing SQLite save schema; no migration is required for v0.3.0 saves.
+
 ## v0.3.0 — Playable MVP
 - Restore the locked Haya Doctor and Composer dependencies for local setup.
 - Launch a browser career, play scheduled canonical matches, and continue across seasons with SQLite saves.

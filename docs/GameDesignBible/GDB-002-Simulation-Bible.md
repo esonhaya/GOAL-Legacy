@@ -9,12 +9,17 @@ sources. The Match Module maps deterministic Season dates to scheduled Match
 records and explicitly processes due Matches; reading or advancing a date does
 not invoke hidden wall-clock behavior.
 
-Phase 1 simulation uses stable Match identity, Club reputation, and the
-average OVR of eligible registered Players when available. Clubs without
-persisted rosters use reputation as an aggregate baseline and receive no
-synthetic Player records. A hash-derived deterministic seed produces bounded
-Poisson-like scores, structured goal highlights, and minimal real-Player stat
-lines. Repeating the same Match context produces the same result.
+Match simulation uses stable Match identity, Club reputation, and the average
+OVR of eligible registered Players when available. Clubs without persisted
+rosters use reputation as an aggregate baseline and receive no synthetic
+Player records. Deterministic, player-attributed shot attempts drive open-play
+goals: eligible attackers and their shooting attributes determine the shot,
+position and shooting determine accuracy, and the active goalkeeper's
+attributes influence conversion. Team-strength difference and home advantage
+shape attempt volume. The detailed controlled-Match path records reconciled
+shots, saves, passing, defense, discipline, scorer, assist, and event facts;
+the World path keeps its compact persistence boundary. Repeating the same
+Match context produces the same result and event sequence.
 
 Completed Match results are the source of truth for the seasonal standings
 projection. DOMAIN-011 uses broad position groups to build a minimal
@@ -23,8 +28,9 @@ substitution policy between minutes 55 and 89 within the modern Competition
 maximum of five substitutions per team. Substitutes receive real Match
 minutes and therefore use the existing fatigue, development, form, and
 expectation paths; no formation or tactical role engine is implied.
-Interactive controls, tactics, discipline, in-match injury chains, weather,
-and minute-by-minute simulation remain deferred.
+Interactive controls, tactical formation changes, in-match injury chains,
+weather, and minute-by-minute simulation remain deferred. Discipline is
+resolved as part of the canonical Match event sequence.
 
 ## DOMAIN-008 Career Pressure Boundary
 

@@ -27,16 +27,15 @@ It coordinates every stage of a match, from kickoff to the final whistle, while 
 
 The Match Engine owns match behaviour.
 
-DOMAIN-006 implements the deterministic foundation: scheduled Match records,
-synthetic round-robin league fixtures, aggregate Club strength with optional
-eligible Player OVR contribution, bounded score generation, minimal Player
-stat lines, structured goal highlights, and standings rebuilt from completed
-results. DOMAIN-011 adds a minimal broad-position Matchday XI, positional-cover
-bench, and deterministic substitution records/minutes within the Competition
-maximum of five (the current policy selects up to three) without
-introducing formations, tactics, or a minute-by-minute engine. Interactive
-matches, tactical instructions, discipline, in-match injury chains, weather,
-and live controls remain deferred.
+DOMAIN-006 implements deterministic scheduled Match records, synthetic
+round-robin fixtures, aggregate Club strength with eligible Player OVR,
+player-attributed shot attempts, goalkeeper-influenced outcomes, highlights,
+and standings rebuilt from completed results. DOMAIN-011 adds a minimal
+broad-position Matchday XI, positional-cover bench, and deterministic
+substitutions within the Competition maximum of five (the current policy
+selects up to three). Interactive tactical changes, in-match injury chains,
+weather, and minute-by-minute ball simulation remain deferred. Discipline and
+other supported Match events use the canonical event sequence.
 
 ---
 

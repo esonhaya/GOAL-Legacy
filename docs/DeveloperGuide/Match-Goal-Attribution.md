@@ -6,19 +6,20 @@ aggregation owner. It does not add a second event or statistics system.
 
 ## Attribution policy
 
-Each ordinary generated goal selects a scorer from the scoring Club's active
-selected Players at the goal minute. Starters removed by a substitution are
-excluded and incoming substitutes are eligible after their substitution
-minute. Position and existing Shooting/Dribbling attributes provide small,
-explainable weights: attacking Players are more likely to score, but all
-active positions remain eligible.
+Each open-play goal is produced by a deterministic on-target shot attempt.
+The Match identity and team side determine bounded attempt volume; active
+Players at the attempt minute are weighted by position and their existing
+Shooting/Dribbling attributes. Starters removed by a substitution are excluded
+and incoming substitutes are eligible after their substitution minute. The
+active goalkeeper, the shooter's Shooting, and the attempt key resolve the
+outcome. Position and role affect action tendency, while Player attributes
+affect the actual attempt or conversion. All active positions remain eligible.
 
 An ordinary goal has at most one assist. A deterministic 65% assist chance is
 used, followed by position/Passing/Dribbling weights among active teammates
 other than the scorer. The assistant must belong to the scoring Club and can
-never be the scorer. Unassisted goals are valid. Penalties, direct free kicks,
-and own goals are not represented by the current Match engine, so no special
-goal policy is introduced here.
+never be the scorer. Unassisted goals are valid. Penalties use the existing
+separate set-piece path; direct free kicks and own goals are not represented.
 
 ## Persistence and determinism
 
@@ -28,9 +29,9 @@ non-destructive default when an older save is opened. Match replacement stays
 atomic and idempotent, and Season aggregate queries expose appearances,
 starts, minutes, goals, and assists together.
 
-Score-generation keys are unchanged. Attribution uses separate deterministic
-keys after the score and goal minutes have been selected, so the same Match
-state, seed, and lineup reproduce the same result and attribution.
+Attempt volume, shooter, accuracy, outcome, assist, and event ordering use
+stable deterministic keys. The same Match state, lineup, and player attributes
+reproduce the same score and attribution.
 
 The current MatchHighlight record carries `assist_player_id` in its existing
 goal data. `MatchService::playerSummary()` exposes the factual assist count

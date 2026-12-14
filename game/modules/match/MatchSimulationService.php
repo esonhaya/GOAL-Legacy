@@ -68,10 +68,6 @@ final class MatchSimulationService
         $controlledRoles = $this->rolesAtDeployment($controlledRoles, $deploymentPositions);
         $homeStrength = $this->strength($database, $match->homeClubId()->value(), $homeStarters);
         $awayStrength = $this->strength($database, $match->awayClubId()->value(), $awayStarters);
-        $homeLambda = max(0.2, min(3.2, 1.10 + (($homeStrength->value() - $awayStrength->value()) / 100 * 0.75) + 0.18));
-        $awayLambda = max(0.2, min(3.2, 1.00 + (($awayStrength->value() - $homeStrength->value()) / 100 * 0.75)));
-        $homeGoals = $this->poisson($homeLambda, $match->id()->value() . '|home');
-        $awayGoals = $this->poisson($awayLambda, $match->id()->value() . '|away');
         $foulCounts = []; $yellowCounts = []; $redCounts = []; $dismissals = [];
         $disciplineEvents = array_merge(
             $this->disciplineActions($match->id()->value(), $match->homeClubId()->value(), $homeStarters, $homeSubstitutions, $playersById, $foulCounts, $yellowCounts, $redCounts, $dismissals),
@@ -81,30 +77,6 @@ final class MatchSimulationService
         $awaySubstitutions = $this->effectiveSubstitutions($awaySubstitutions, $dismissals);
         $substitutions = array_merge($homeSubstitutions, $awaySubstitutions);
         usort($substitutions, static fn (MatchSubstitution $left, MatchSubstitution $right): int => ($left->minute() <=> $right->minute()) ?: (($left->clubId()->value() <=> $right->clubId()->value()) ?: ($left->sequence() <=> $right->sequence())));
-        $penaltyResolution = $this->penaltyEvents($database, $match, $homeStarters, $homeSubstitutions, $awayStarters, $awaySubstitutions, $playersById, $dismissals, $controlledPlayers, $fidelity);
-        $openPlayHomeGoals = $homeGoals;
-        $openPlayAwayGoals = $awayGoals;
-        $homeGoals += $penaltyResolution['home_goals'];
-        $awayGoals += $penaltyResolution['away_goals'];
-        $result = new MatchResult($homeGoals, $awayGoals);
-        $goalEvents = $penaltyResolution['events'];
-        $footService = new PlayerFootService();
-        for ($i = 0; $i < $openPlayHomeGoals; $i++) {
-            $minute = 1 + (int) floor($this->unit($match->id()->value() . '|home-goal|' . $i) * 89);
-            $active = $this->activePlayersAtMinute($homeStarters, $homeSubstitutions, $minute, $playersById, $dismissals);
-            $actionKey = 'goal|home|' . $minute . '|' . $i;
-            $scorer = $this->scorerAtMinute($match->id()->value(), $active, $minute, $i, $controlledPlayers, $controlledRoles, $actionKey);
-            $assist = $this->assistAtMinute($match->id()->value(), $active, $scorer, $minute, $i, $controlledPlayers, $controlledRoles, $actionKey);
-            $goalEvents[] = ['club' => $match->homeClubId()->value(), 'player' => $scorer, 'assist' => $assist, 'action_foot' => $scorer !== null && isset($controlledPlayers[$scorer]) ? $footService->actionFoot($playersById[$scorer], $actionKey)->value : null, 'assist_foot' => $assist !== null && isset($controlledPlayers[$assist]) ? $footService->actionFoot($playersById[$assist], $actionKey . '|assist')->value : null, 'minute' => $minute, 'side' => 'home', 'type' => 'goal'];
-        }
-        for ($i = 0; $i < $openPlayAwayGoals; $i++) {
-            $minute = 1 + (int) floor($this->unit($match->id()->value() . '|away-goal|' . $i) * 89);
-            $active = $this->activePlayersAtMinute($awayStarters, $awaySubstitutions, $minute, $playersById, $dismissals);
-            $actionKey = 'goal|away|' . $minute . '|' . $i;
-            $scorer = $this->scorerAtMinute($match->id()->value(), $active, $minute, $i, $controlledPlayers, $controlledRoles, $actionKey);
-            $assist = $this->assistAtMinute($match->id()->value(), $active, $scorer, $minute, $i, $controlledPlayers, $controlledRoles, $actionKey);
-            $goalEvents[] = ['club' => $match->awayClubId()->value(), 'player' => $scorer, 'assist' => $assist, 'action_foot' => $scorer !== null && isset($controlledPlayers[$scorer]) ? $footService->actionFoot($playersById[$scorer], $actionKey)->value : null, 'assist_foot' => $assist !== null && isset($controlledPlayers[$assist]) ? $footService->actionFoot($playersById[$assist], $actionKey . '|assist')->value : null, 'minute' => $minute, 'side' => 'away', 'type' => 'goal'];
-        }
         $shotCounts = [];
         $shotsOnTargetCounts = [];
         $saveCounts = [];
@@ -112,10 +84,19 @@ final class MatchSimulationService
         $tackleCounts = [];
         $interceptionCounts = [];
         $blockCounts = [];
+        $openPlayGoals = array_merge(
+            $this->shootingActions($match->id()->value(), 'home', $match->homeClubId()->value(), $homeStarters, $homeSubstitutions, $awayStarters, $awaySubstitutions, $playersById, $shotCounts, $shotsOnTargetCounts, $saveCounts, $dismissals, $controlledPlayers, $controlledRoles, $homeStrength->value(), $awayStrength->value()),
+            $this->shootingActions($match->id()->value(), 'away', $match->awayClubId()->value(), $awayStarters, $awaySubstitutions, $homeStarters, $homeSubstitutions, $playersById, $shotCounts, $shotsOnTargetCounts, $saveCounts, $dismissals, $controlledPlayers, $controlledRoles, $awayStrength->value(), $homeStrength->value()),
+        );
+        $homeGoals = count(array_filter($openPlayGoals, static fn (array $event): bool => $event['side'] === 'home'));
+        $awayGoals = count($openPlayGoals) - $homeGoals;
+        $penaltyResolution = $this->penaltyEvents($database, $match, $homeStarters, $homeSubstitutions, $awayStarters, $awaySubstitutions, $playersById, $dismissals, $controlledPlayers, $fidelity);
+        $homeGoals += $penaltyResolution['home_goals'];
+        $awayGoals += $penaltyResolution['away_goals'];
+        $result = new MatchResult($homeGoals, $awayGoals);
+        $goalEvents = array_merge($openPlayGoals, $penaltyResolution['events']);
         $fullDetail = $fidelity === SimulationFidelity::Player;
         if ($fullDetail) {
-            $this->additionalAttempts($match->id()->value(), 'home', $homeStarters, $homeSubstitutions, $awayStarters, $awaySubstitutions, $playersById, $shotCounts, $shotsOnTargetCounts, $saveCounts, $dismissals, $controlledPlayers, $controlledRoles);
-            $this->additionalAttempts($match->id()->value(), 'away', $awayStarters, $awaySubstitutions, $homeStarters, $homeSubstitutions, $playersById, $shotCounts, $shotsOnTargetCounts, $saveCounts, $dismissals, $controlledPlayers, $controlledRoles);
             $this->defensiveActions($match->id()->value(), 'home', $homeStarters, $homeSubstitutions, $playersById, $tackleCounts, $interceptionCounts, $blockCounts, $dismissals, $controlledRoles);
             $this->defensiveActions($match->id()->value(), 'away', $awayStarters, $awaySubstitutions, $playersById, $tackleCounts, $interceptionCounts, $blockCounts, $dismissals, $controlledRoles);
         }
@@ -127,15 +108,19 @@ final class MatchSimulationService
         foreach ($substitutions as $substitution) {
             $goalEvents[] = ['club' => $substitution->clubId()->value(), 'player' => $substitution->incomingPlayerId()->value(), 'minute' => $substitution->minute(), 'side' => $substitution->clubId()->value(), 'type' => 'substitution', 'substitution' => $substitution];
         }
-        usort($goalEvents, static fn (array $a, array $b): int => ($a['minute'] <=> $b['minute']) ?: (($a['type'] === $b['type']) ? strcmp((string) $a['side'], (string) $b['side']) : strcmp((string) $a['type'], (string) $b['type'])));
+        $eventOrder = ['yellow_card' => 0, 'red_card' => 1, 'goal' => 2, 'penalty_missed' => 3, 'substitution' => 4];
+        usort($goalEvents, static fn (array $a, array $b): int => ($a['minute'] <=> $b['minute']) ?: (($eventOrder[$a['type']] ?? 9) <=> ($eventOrder[$b['type']] ?? 9)) ?: strcmp((string) $a['side'], (string) $b['side']));
         $goalCounts = [];
         $assistCounts = [];
         $highlights = [];
+        $scoreAtEvent = ['home' => 0, 'away' => 0];
         foreach ($goalEvents as $index => $event) {
             if ($event['type'] === 'goal' && $event['player'] !== null) {
                 $goalCounts[$event['player']] = ($goalCounts[$event['player']] ?? 0) + 1;
-                $shotCounts[$event['player']] = ($shotCounts[$event['player']] ?? 0) + 1;
-                $shotsOnTargetCounts[$event['player']] = ($shotsOnTargetCounts[$event['player']] ?? 0) + 1;
+                if (($event['set_piece'] ?? null) === 'penalty') {
+                    $shotCounts[$event['player']] = ($shotCounts[$event['player']] ?? 0) + 1;
+                    $shotsOnTargetCounts[$event['player']] = ($shotsOnTargetCounts[$event['player']] ?? 0) + 1;
+                }
                 if ($event['assist'] !== null) {
                     $assistCounts[$event['assist']] = ($assistCounts[$event['assist']] ?? 0) + 1;
                 }
@@ -153,7 +138,9 @@ final class MatchSimulationService
             } elseif ($event['type'] === 'penalty_missed') {
                 $highlights[] = new MatchHighlight($match->id(), $index + 1, (int) $event['minute'], 'penalty_missed', new \Goal\Legacy\Modules\Club\Domain\ClubId((string) $event['club']), new \Goal\Legacy\Modules\Player\Domain\PlayerId((string) $event['player']), ['set_piece' => 'penalty', 'penalty_awarded' => 1, 'penalty_outcome' => 'missed']);
             } else {
-                $highlights[] = new MatchHighlight($match->id(), $index + 1, (int) $event['minute'], 'goal', new \Goal\Legacy\Modules\Club\Domain\ClubId((string) $event['club']), $event['player'] === null ? null : new \Goal\Legacy\Modules\Player\Domain\PlayerId((string) $event['player']), ['side' => $event['side'], 'home_goals' => $homeGoals, 'away_goals' => $awayGoals, 'assist_player_id' => $event['assist'], 'action_foot' => $event['action_foot'] ?? null, 'assist_foot' => $event['assist_foot'] ?? null, 'set_piece' => $event['set_piece'] ?? null, 'penalty_awarded' => $event['penalty_awarded'] ?? null, 'penalty_outcome' => $event['penalty_outcome'] ?? null]);
+                $scoringSide = (string) $event['side'];
+                if (isset($scoreAtEvent[$scoringSide])) { ++$scoreAtEvent[$scoringSide]; }
+                $highlights[] = new MatchHighlight($match->id(), $index + 1, (int) $event['minute'], 'goal', new \Goal\Legacy\Modules\Club\Domain\ClubId((string) $event['club']), $event['player'] === null ? null : new \Goal\Legacy\Modules\Player\Domain\PlayerId((string) $event['player']), ['side' => $scoringSide, 'home_goals' => $scoreAtEvent['home'], 'away_goals' => $scoreAtEvent['away'], 'assist_player_id' => $event['assist'], 'action_foot' => $event['action_foot'] ?? null, 'assist_foot' => $event['assist_foot'] ?? null, 'set_piece' => $event['set_piece'] ?? null, 'penalty_awarded' => $event['penalty_awarded'] ?? null, 'penalty_outcome' => $event['penalty_outcome'] ?? null]);
             }
         }
         $stats = [];
@@ -507,10 +494,14 @@ final class MatchSimulationService
         });
     }
 
-    /** @param list<Player> $attackers @param list<MatchSubstitution> $attackerSubs @param list<Player> $defenders @param list<MatchSubstitution> $defenderSubs @param array<string, Player> $playersById @param array<string, int> $shotCounts @param array<string, int> $shotsOnTargetCounts @param array<string, int> $saveCounts */
-    private function additionalAttempts(string $matchId, string $side, array $attackers, array $attackerSubs, array $defenders, array $defenderSubs, array $playersById, array &$shotCounts, array &$shotsOnTargetCounts, array &$saveCounts, array $dismissals = [], array $controlledPlayers = [], array $controlledRoles = []): void
+    /** @param list<Player> $attackers @param list<MatchSubstitution> $attackerSubs @param list<Player> $defenders @param list<MatchSubstitution> $defenderSubs @param array<string, Player> $playersById @param array<string, int> $shotCounts @param array<string, int> $shotsOnTargetCounts @param array<string, int> $saveCounts @return list<array<string,mixed>> */
+    private function shootingActions(string $matchId, string $side, string $clubId, array $attackers, array $attackerSubs, array $defenders, array $defenderSubs, array $playersById, array &$shotCounts, array &$shotsOnTargetCounts, array &$saveCounts, array $dismissals = [], array $controlledPlayers = [], array $controlledRoles = [], int $attackStrength = 50, int $defenceStrength = 50): array
     {
-        $attempts = 4 + (int) floor($this->unit($matchId . '|' . $side . '|shot-count') * 5);
+        $relativePressure = max(-2, min(2, (int) round(($attackStrength - $defenceStrength) / 16)));
+        $homeAdvantage = $side === 'home' ? 1 : 0;
+        $attempts = max(5, 9 + (int) floor($this->unit($matchId . '|' . $side . '|shot-count') * 8) + $relativePressure + $homeAdvantage);
+        $goals = [];
+        $footService = new PlayerFootService();
         for ($index = 0; $index < $attempts; ++$index) {
             $minute = 1 + (int) floor($this->unit($matchId . '|' . $side . '|shot-minute|' . $index) * 89);
             $activeAttackers = $this->activePlayersAtMinute($attackers, $attackerSubs, $minute, $playersById, $dismissals);
@@ -521,8 +512,29 @@ final class MatchSimulationService
             if ($shooterPlayer === null || $this->unit($matchId . '|' . $side . '|shot-target|' . $index) >= $this->shotOnTargetChance($shooterPlayer)) { continue; }
             $shotsOnTargetCounts[$shooter] = ($shotsOnTargetCounts[$shooter] ?? 0) + 1;
             $goalkeeper = $this->goalkeeperAtMinute($defenders, $defenderSubs, $minute, $playersById, $dismissals);
-            if ($goalkeeper !== null) { $saveCounts[$goalkeeper->id()->value()] = ($saveCounts[$goalkeeper->id()->value()] ?? 0) + 1; }
+            $goalkeeperSkill = $goalkeeper === null
+                ? 62.0
+                : ($goalkeeper->attributes()->defending() * 0.65) + ($goalkeeper->attributes()->physicality() * 0.35);
+            $conversionChance = min(0.42, max(0.14, 0.33 + (($shooterPlayer->attributes()->shooting() - $goalkeeperSkill) * 0.004)));
+            if ($this->unit($matchId . '|' . $side . '|shot-outcome|' . $index) < $conversionChance) {
+                $actionKey = 'goal|' . $side . '|' . $minute . '|' . $index;
+                $assist = $this->assistAtMinute($matchId . '|shot|' . $side, $activeAttackers, $shooter, $minute, $index, $controlledPlayers, $controlledRoles, $actionKey);
+                $goals[] = [
+                    'club' => $clubId,
+                    'player' => $shooter,
+                    'assist' => $assist,
+                    'action_foot' => isset($controlledPlayers[$shooter]) ? $footService->actionFoot($shooterPlayer, $actionKey)->value : null,
+                    'assist_foot' => $assist !== null && isset($controlledPlayers[$assist]) ? $footService->actionFoot($playersById[$assist], $actionKey . '|assist')->value : null,
+                    'minute' => $minute,
+                    'side' => $side,
+                    'type' => 'goal',
+                ];
+            } elseif ($goalkeeper !== null) {
+                $saveCounts[$goalkeeper->id()->value()] = ($saveCounts[$goalkeeper->id()->value()] ?? 0) + 1;
+            }
         }
+
+        return $goals;
     }
 
     private function shotOnTargetChance(Player $player): float
@@ -535,7 +547,7 @@ final class MatchSimulationService
             'GK' => 0.01,
         };
 
-        return min(0.75, 0.18 + $positionBonus + ($player->attributes()->shooting() / 500));
+        return min(0.75, 0.12 + $positionBonus + ($player->attributes()->shooting() / 500));
     }
 
     /** @param list<Player> $starters @param list<MatchSubstitution> $substitutions @param array<string, Player> $playersById */
@@ -562,8 +574,8 @@ final class MatchSimulationService
     /** @param list<Player> $starters @param list<MatchSubstitution> $substitutions @param array<string, Player> $playersById @param array<string, int> $tackles @param array<string, int> $interceptions @param array<string, int> $blocks */
     private function defensiveActions(string $matchId, string $side, array $starters, array $substitutions, array $playersById, array &$tackles, array &$interceptions, array &$blocks, array $dismissals = [], array $controlledRoles = []): void
     {
-        foreach (['tackle' => 3, 'interception' => 2, 'block' => 1] as $type => $minimum) {
-            $count = $minimum + (int) floor($this->unit($matchId . '|' . $side . '|defensive-' . $type . '-count') * 3);
+        foreach (['tackle' => [7, 7], 'interception' => [4, 5], 'block' => [1, 3]] as $type => [$minimum, $variation]) {
+            $count = $minimum + (int) floor($this->unit($matchId . '|' . $side . '|defensive-' . $type . '-count') * $variation);
             for ($index = 0; $index < $count; ++$index) {
                 $minute = 1 + (int) floor($this->unit($matchId . '|' . $side . '|defensive-' . $type . '-minute|' . $index) * 89);
                 $active = array_values(array_filter($this->activePlayersAtMinute($starters, $substitutions, $minute, $playersById, $dismissals), static fn (Player $player): bool => $player->primaryPosition()->value !== 'GK'));
@@ -589,7 +601,7 @@ final class MatchSimulationService
     private function disciplineActions(string $matchId, string $clubId, array $starters, array $substitutions, array $playersById, array &$fouls, array &$yellows, array &$reds, array &$dismissals): array
     {
         $candidates = [];
-        $count = 2 + (int) floor($this->unit($matchId . '|' . $clubId . '|foul-count') * 4);
+        $count = 9 + (int) floor($this->unit($matchId . '|' . $clubId . '|foul-count') * 6);
         for ($index = 0; $index < $count; ++$index) {
             $candidates[] = ['minute' => 1 + (int) floor($this->unit($matchId . '|' . $clubId . '|foul-minute|' . $index) * 89), 'index' => $index];
         }
@@ -601,8 +613,11 @@ final class MatchSimulationService
             if ($active === []) { continue; }
             $playerId = $this->weightedPlayer($active, $matchId . '|' . $clubId . '|foul-player|' . $minute . '|' . $index, fn (Player $player): int => $this->foulWeight($player));
             $fouls[$playerId] = ($fouls[$playerId] ?? 0) + 1;
-            $directRed = $this->unit($matchId . '|' . $clubId . '|direct-red|' . $index) < 0.025;
-            $yellow = !$directRed && $this->unit($matchId . '|' . $clubId . '|yellow|' . $index) < 0.22;
+            $directRed = $this->unit($matchId . '|' . $clubId . '|direct-red|' . $index) < 0.0005;
+            // A caution changes a Player's risk threshold for the rest of the
+            // Match; a second bookable offence still dismisses them.
+            $yellowChance = ($yellows[$playerId] ?? 0) > 0 ? 0.07 : 0.18;
+            $yellow = !$directRed && $this->unit($matchId . '|' . $clubId . '|yellow|' . $index) < $yellowChance;
             if ($directRed) {
                 $reds[$playerId] = 1; $dismissals[$playerId] = $minute;
                 $events[] = ['club' => $clubId, 'player' => $playerId, 'minute' => $minute, 'type' => 'red_card', 'dismissal' => 1, 'side' => $clubId];
@@ -716,7 +731,6 @@ final class MatchSimulationService
         return new TeamStrength((int) floor(($base + $average) / 2), true);
     }
 
-    private function poisson(float $lambda, string $key): int { $u = max(0.0000001, $this->unit($key)); $probability = exp(-$lambda); $cumulative = $probability; $goals = 0; while ($u > $cumulative && $goals < 12) { $goals++; $probability *= $lambda / $goals; $cumulative += $probability; } return min(12, $goals); }
     private function unit(string $key): float { return hexdec(substr(hash('sha256', $key), 0, 12)) / 281474976710655; }
 
     private function roleService(): OnPitchRoleService

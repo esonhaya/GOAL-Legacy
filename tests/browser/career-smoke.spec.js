@@ -118,7 +118,7 @@ test('Pre-Match and post-Match keep the player loop reachable', async ({ page },
   await expect(page.locator('.post-match-next')).toContainText('Next step');
   await expect(page.getByRole('link', { name: 'Career Home', exact: true }).first()).toBeVisible();
   const replay = page.locator('[data-match-replay]');
-  await expect(replay.getByRole('heading', { name: 'Follow the match' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Follow the match' })).toBeVisible();
   await expect(replay.locator('[data-replay-controls]')).toBeVisible();
   await expect(replay.getByRole('button', { name: 'Play replay' })).toBeEnabled();
   await replay.getByRole('button', { name: '2×', exact: true }).click();

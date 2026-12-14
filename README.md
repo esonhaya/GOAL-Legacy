@@ -1,21 +1,34 @@
-# GOAL: Legacy Documentation
+# GOAL: Legacy
 
-## Project Identity
-- PI-001 Vision
-- PI-002 Constitution
-- PI-003 Roadmap
+GOAL: Legacy is a browser based football career simulation. Create a player,
+play canonical fixtures, follow the match replay, develop through training, and
+continue the career across seasons. Career worlds are stored locally as
+individual SQLite saves in `game/saves/`.
 
-## Game Design Bible
-- GDB-001 Vision
-- GDB-002 Simulation Bible
-- GDB-003 Character & Career
+## Run locally
 
-## Technical Bible
-- TB-001 Technical Architecture
-- TB-002 Project Structure
-- TB-003 Database Architecture
+Requirements: PHP 8.2 or newer with PDO SQLite, Composer, Git, and network
+access for the locked Haya Doctor dependency on first setup.
 
-## Database Bible
-- DB-001 Players
-- DB-002 Clubs
-- DB-003 Matches
+```sh
+bash scripts/ci/prepare-path-dependencies.sh
+composer install
+php -S 127.0.0.1:8080 -t game/public
+```
+
+Open <http://127.0.0.1:8080/> and choose **New Career**. The server creates a
+separate SQLite database when a career is started; it does not modify other
+files in shared Android storage.
+
+## Verify
+
+```sh
+composer test
+bash scripts/ci/php-syntax.sh
+```
+
+The desktop and mobile browser smoke suite is `npm run test:browser` and runs
+in the repository's Linux CI environment.
+
+See `MANIFESTO.md` and `docs/` for the simulation principles and technical
+guides.

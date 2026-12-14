@@ -3,6 +3,7 @@
 ## v0.4.0 — Enhanced Career
 - Generate match scores from seeded, player-attributed shot attempts and reconcile goals, shots on target, saves, assists, cards, and score-by-event highlights.
 - Add pre-match role preference, persisted match squads and player performance, team match statistics, varied commentary, half-time/full-time controls, and 8× replay.
+- Pace repeated training blocks so focused development stays visible without quickly filling a player's potential.
 - Improve match and career navigation on narrow screens, with responsive squad, statistics, and replay layouts.
 - Keep the existing SQLite save schema; no migration is required for v0.3.0 saves.
 

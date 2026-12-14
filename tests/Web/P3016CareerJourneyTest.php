@@ -13,10 +13,12 @@ use Goal\Legacy\Modules\Player\Persistence\CareerPlayerRepository;
 use Goal\Legacy\Modules\Player\Persistence\PlayerDevelopmentRepository;
 use Goal\Legacy\Modules\Player\Persistence\PlayerRepository;
 use Goal\Legacy\Modules\Player\PlayerCareerProgressionQuery;
+use Goal\Legacy\Modules\Player\OnPitchRoleService;
 use Goal\Legacy\Modules\Player\Finance\PlayerFinanceRepository;
 use Goal\Legacy\Modules\Match\Domain\MatchId;
 use Goal\Legacy\Modules\Match\Domain\MatchStatus;
 use Goal\Legacy\Modules\Match\Persistence\MatchRepository;
+use Goal\Legacy\Modules\Match\MatchStoryService;
 use Goal\Legacy\Modules\World\Domain\SeasonId;
 use Goal\Legacy\Tests\Support\CareerJourneyRunner;
 use Goal\Legacy\Web\WebApplication;
@@ -109,6 +111,19 @@ final class P3016CareerJourneyTest extends TestCase
             $preMatch = $runner->get('matchday', ['save' => $saveId, 'match' => $next['match_id']]);
             self::assertSame(200, $preMatch['status']);
             self::assertStringContainsString('PRE-MATCH', $preMatch['body']);
+            self::assertStringContainsString('name="role"', $preMatch['body']);
+            $roleContext = (new OnPitchRoleService())->context($database, $playerId);
+            $alternativeRole = null;
+            foreach ($roleContext['available_roles'] as $roleOption) {
+                if ($roleOption['key'] !== $roleContext['role']) { $alternativeRole = $roleOption['key']; break; }
+            }
+            self::assertNotNull($alternativeRole, 'The generated career player should have a legitimate alternative role for match preparation.');
+            $roleChanged = $runner->post('set_on_pitch_role', ['save' => $saveId, 'match' => $next['match_id'], 'role' => $alternativeRole]);
+            self::assertSame(303, $roleChanged['status']);
+            $preMatchAfterRole = $runner->get('matchday', ['save' => $saveId, 'match' => $next['match_id']]);
+            self::assertStringContainsString('On-pitch role preference updated.', $preMatchAfterRole['body']);
+            self::assertStringContainsString('value="' . $alternativeRole . '" selected', $preMatchAfterRole['body']);
+            self::assertSame($alternativeRole, (new OnPitchRoleService())->context($database, $playerId)['preferred_role']);
             $advanced = $runner->post('advance_match', ['save' => $saveId, 'match' => $next['match_id']]);
             self::assertSame(303, $advanced['status']);
             $postMatch = $runner->get('matchday', ['save' => $saveId, 'match' => $next['match_id']]);
@@ -123,6 +138,15 @@ final class P3016CareerJourneyTest extends TestCase
             $database = $services->saveStore()->openDatabase($saveId);
             $completedMatch = (new MatchRepository($database))->get(new MatchId($next['match_id']));
             self::assertSame(MatchStatus::Completed, $completedMatch->status());
+            $lineups = (new MatchStoryService())->teamLineups($database, $completedMatch);
+            self::assertTrue($lineups['available']);
+            self::assertCount(11, $lineups['home']['starters']);
+            self::assertCount(11, $lineups['away']['starters']);
+            self::assertCount(7, $lineups['home']['substitutes']);
+            self::assertCount(7, $lineups['away']['substitutes']);
+            self::assertStringContainsString('MATCH SQUADS', $postMatch['body']);
+            self::assertStringContainsString('Starting XI', $postMatch['body']);
+            self::assertStringContainsString('Substitutes', $postMatch['body']);
 
             $matchResult = (new GoalMatchRunner($services))->many($database, $saveId, $playerId, 2);
             self::assertSame('PASS', $matchResult->status());

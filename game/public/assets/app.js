@@ -10,6 +10,7 @@
     const scrubber = replay.querySelector('[data-replay-scrubber]');
     const playButton = replay.querySelector('[data-replay-play]');
     const pauseButton = replay.querySelector('[data-replay-pause]');
+    const halfTimeButton = replay.querySelector('[data-replay-half-time]');
     const fullTimeButton = replay.querySelector('[data-replay-full-time]');
     const events = Array.from(replay.querySelectorAll('[data-replay-event]'));
     const endMinute = Math.max(1, Number(replay.dataset.endMinute) || 90);
@@ -47,7 +48,9 @@
       awayScore.textContent = String(currentAwayScore);
       const shownMinute = Math.floor(minute);
       const isFullTime = minute >= endMinute;
-      clock.textContent = isFullTime ? shownMinute + '′ · Full time' : shownMinute + '′' + (shownMinute === 0 ? ' · Kick-off' : '');
+      const latestType = latestEvent ? latestEvent.dataset.replayType : '';
+      const isHalfTime = shownMinute === 45 && latestType === 'half_time';
+      clock.textContent = isFullTime ? shownMinute + '′ · Full time' : (isHalfTime ? '45′ · Half-time' : shownMinute + '′' + (shownMinute === 0 ? ' · Kick-off' : ''));
       scrubber.value = String(shownMinute);
       scrubber.setAttribute('aria-valuetext', shownMinute + (shownMinute === 1 ? ' minute' : ' minutes'));
 
@@ -55,7 +58,9 @@
         commentary.textContent = 'Full time — ' + homeName + ' ' + currentHomeScore + '–' + currentAwayScore + ' ' + awayName + '.';
       } else if (latestEvent) {
         const eventMinute = Number(latestEvent.dataset.minute || 0);
-        commentary.textContent = eventMinute + '′ — ' + latestEvent.querySelector('[data-replay-copy]').textContent;
+        commentary.textContent = latestType === 'half_time' && shownMinute > 45
+          ? shownMinute + '′ — The second half is underway.'
+          : eventMinute + '′ — ' + latestEvent.querySelector('[data-replay-copy]').textContent;
       } else {
         commentary.textContent = 'Kick-off — follow the recorded Match events.';
       }
@@ -101,6 +106,10 @@
     });
 
     pauseButton.addEventListener('click', stop);
+    halfTimeButton.addEventListener('click', function () {
+      stop();
+      update(Math.min(45, endMinute));
+    });
     fullTimeButton.addEventListener('click', function () {
       stop();
       update(endMinute);

@@ -73,6 +73,23 @@ final class ControlledMatchPositionRepository
         return $value === false || $value === null ? null : OnPitchRole::tryFrom((string) $value);
     }
 
+    /** @return array<string, PlayerPosition> keyed by player_id */
+    public function byMatch(MatchId|string $matchId): array
+    {
+        if (!$this->tableExists()) { return []; }
+        $match = $matchId instanceof MatchId ? $matchId : new MatchId($matchId);
+        $statement = $this->database->connection()->prepare('SELECT player_id, position FROM controlled_match_positions WHERE match_id = :match_id');
+        $statement->execute(['match_id' => $match->value()]);
+        $positions = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if (!is_array($row)) { continue; }
+            $position = PlayerPosition::tryFrom((string) ($row['position'] ?? ''));
+            if ($position !== null) { $positions[(string) $row['player_id']] = $position; }
+        }
+
+        return $positions;
+    }
+
     /** @return array<string, PlayerPosition> keyed by match_id|player_id */
     public function all(): array
     {

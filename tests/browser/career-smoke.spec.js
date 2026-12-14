@@ -105,8 +105,19 @@ test('Pre-Match and post-Match keep the player loop reachable', async ({ page },
   await expect(page.getByText('NEXT STEP', { exact: true })).toBeVisible();
   await expect(page.locator('.scoreline')).toContainText('vs');
   await expect(page.getByRole('button', { name: 'Advance to Match' })).toBeVisible();
+  const roleSelect = page.getByLabel('Playing role');
+  await expect(roleSelect).toBeVisible();
+  const roleOptions = await roleSelect.locator('option').evaluateAll((options) => options.map((option) => ({ value: option.value, selected: option.selected })));
+  const preferredRole = roleOptions.find((option) => !option.selected)?.value ?? roleOptions[0]?.value;
+  expect(preferredRole).toBeTruthy();
+  await roleSelect.selectOption(preferredRole);
   await expectNoPageOverflow(page);
   await saveReleaseScreenshot(page, testInfo, 'pre-match');
+
+  await page.getByRole('button', { name: 'Save match role' }).click();
+  await expect(page.locator('.flash')).toContainText('On-pitch role preference updated.');
+  await expect(page.getByLabel('Playing role')).toHaveValue(preferredRole);
+  await expect(page.getByRole('link', { name: 'Manage training and recovery' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Advance to Match' }).click();
   await expect(page).toHaveURL(/page=matchday/);
@@ -119,8 +130,18 @@ test('Pre-Match and post-Match keep the player loop reachable', async ({ page },
   await expect(page.getByRole('link', { name: 'Career Home', exact: true }).first()).toBeVisible();
   const replay = page.locator('[data-match-replay]');
   await expect(page.getByRole('heading', { name: 'Follow the match' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Team match statistics' })).toBeVisible();
+  await expect(page.getByText('MATCH SQUADS', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Starting XI' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Substitutes' }).first()).toBeVisible();
   await expect(replay.locator('[data-replay-controls]')).toBeVisible();
+  await expect(replay.locator('[data-replay-type="half_time"]')).toHaveCount(1);
+  await expect(replay.locator('[data-replay-type="full_time"]')).toHaveCount(1);
   await expect(replay.getByRole('button', { name: 'Play replay' })).toBeEnabled();
+  await replay.getByRole('button', { name: 'Half-time', exact: true }).click();
+  await expect(replay.locator('[data-replay-clock]')).toContainText('Half-time');
+  await replay.getByRole('button', { name: '8×', exact: true }).click();
+  await expect(replay.getByRole('button', { name: '8×', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await replay.getByRole('button', { name: '2×', exact: true }).click();
   await expect(replay.getByRole('button', { name: '2×', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await replay.getByRole('button', { name: 'Play replay' }).click();

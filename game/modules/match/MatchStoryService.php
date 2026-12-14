@@ -113,6 +113,7 @@ final class MatchStoryService
             'performance_label' => $ratingExplanation['label'],
             'team_result' => $teamResult,
             'timeline' => $timeline,
+            'team_statistics' => $this->teamStatistics($database, $match),
             'player_highlight_facts' => $facts,
             'player_of_match' => $playerOfMatch !== null && $playerOfMatch['player_id'] === $id->value(),
             'player_of_match_result' => $playerOfMatch,
@@ -156,6 +157,94 @@ final class MatchStoryService
         }
 
         return $timeline;
+    }
+
+    /** @return array{home:array<string,int>,away:array<string,int>,possession_basis:string,available:bool} */
+    public function teamStatistics(DatabaseInterface $database, GameMatch $match): array
+    {
+        $totals = [
+            'home' => ['shots' => 0, 'shots_on_target' => 0, 'saves' => 0, 'tackles' => 0, 'interceptions' => 0, 'passes_attempted' => 0, 'passes_completed' => 0, 'fouls_committed' => 0, 'yellow_cards' => 0, 'red_cards' => 0],
+            'away' => ['shots' => 0, 'shots_on_target' => 0, 'saves' => 0, 'tackles' => 0, 'interceptions' => 0, 'passes_attempted' => 0, 'passes_completed' => 0, 'fouls_committed' => 0, 'yellow_cards' => 0, 'red_cards' => 0],
+        ];
+        foreach ((new PlayerMatchStatRepository($database))->byMatch($match->id()) as $stat) {
+            $side = $stat->clubId()->value() === $match->homeClubId()->value()
+                ? 'home'
+                : ($stat->clubId()->value() === $match->awayClubId()->value() ? 'away' : null);
+            if ($side === null) { continue; }
+            $totals[$side]['shots'] += $stat->shots();
+            $totals[$side]['shots_on_target'] += $stat->shotsOnTarget();
+            $totals[$side]['saves'] += $stat->saves();
+            $totals[$side]['tackles'] += $stat->tackles();
+            $totals[$side]['interceptions'] += $stat->interceptions();
+            $totals[$side]['passes_attempted'] += $stat->passesAttempted();
+            $totals[$side]['passes_completed'] += $stat->passesCompleted();
+            $totals[$side]['fouls_committed'] += $stat->foulsCommitted();
+            $totals[$side]['yellow_cards'] += $stat->yellowCards();
+            $totals[$side]['red_cards'] += $stat->redCards();
+        }
+        $allPasses = $totals['home']['passes_attempted'] + $totals['away']['passes_attempted'];
+        $homePossession = $allPasses === 0 ? 0 : (int) round($totals['home']['passes_attempted'] * 100 / $allPasses);
+        $totals['home']['possession'] = $homePossession;
+        $totals['away']['possession'] = 100 - $homePossession;
+        foreach (['home', 'away'] as $side) {
+            $attempted = $totals[$side]['passes_attempted'];
+            $totals[$side]['pass_accuracy'] = $attempted === 0 ? 0 : (int) round($totals[$side]['passes_completed'] * 100 / $attempted);
+        }
+
+        return ['home' => $totals['home'], 'away' => $totals['away'], 'possession_basis' => 'pass_volume', 'available' => $allPasses > 0];
+    }
+
+    /** @return array{available:bool,home:array{starters:list<array<string,mixed>>,substitutes:list<array<string,mixed>>},away:array{starters:list<array<string,mixed>>,substitutes:list<array<string,mixed>>}} */
+    public function teamLineups(DatabaseInterface $database, GameMatch $match): array
+    {
+        $teams = [
+            $match->homeClubId()->value() => ['starters' => [], 'substitutes' => []],
+            $match->awayClubId()->value() => ['starters' => [], 'substitutes' => []],
+        ];
+        $selections = (new MatchSelectionRepository($database))->byMatch($match->id());
+        if ($selections === []) {
+            return ['available' => false, 'home' => ['starters' => [], 'substitutes' => []], 'away' => ['starters' => [], 'substitutes' => []]];
+        }
+        $players = [];
+        foreach ((new PlayerRepository($database))->byIds(array_map(static fn ($selection): string => $selection->playerId()->value(), $selections)) as $player) {
+            $players[$player->id()->value()] = $player;
+        }
+        $stats = [];
+        foreach ((new PlayerMatchStatRepository($database))->byMatch($match->id()) as $stat) {
+            $stats[$stat->playerId()->value()] = $stat;
+        }
+        $positions = (new ControlledMatchPositionRepository($database, false))->byMatch($match->id());
+        foreach ($selections as $selection) {
+            $clubId = $selection->clubId()->value();
+            if (!isset($teams[$clubId]) || !in_array($selection->status(), [SelectionStatus::Starter, SelectionStatus::Bench], true)) { continue; }
+            $playerId = $selection->playerId()->value();
+            $player = $players[$playerId] ?? null;
+            if ($player === null) { continue; }
+            $stat = $stats[$playerId] ?? null;
+            $position = $positions[$playerId] ?? $player->primaryPosition();
+            $appeared = $stat?->appeared() ?? false;
+            $row = [
+                'player_id' => $playerId,
+                'name' => $player->preferredName(),
+                'position' => $position->value,
+                'captain' => $selection->isCaptain(),
+                'status' => $selection->status() === SelectionStatus::Starter ? 'starter' : ($appeared ? 'substitute' : 'unused'),
+                'minutes' => $stat?->minutes() ?? 0,
+                'goals' => $stat?->goals() ?? 0,
+                'assists' => $stat?->assists() ?? 0,
+                'rating' => $stat === null ? null : $this->ratings->rate($stat, $position),
+            ];
+            $group = $selection->status() === SelectionStatus::Starter ? 'starters' : 'substitutes';
+            $teams[$clubId][$group][] = $row;
+        }
+        foreach ($teams as &$team) {
+            foreach (['starters', 'substitutes'] as $group) {
+                usort($team[$group], static fn (array $left, array $right): int => strcasecmp($left['name'], $right['name']));
+            }
+        }
+        unset($team);
+
+        return ['available' => true, 'home' => $teams[$match->homeClubId()->value()], 'away' => $teams[$match->awayClubId()->value()]];
     }
 
     /** @return array{valid:bool,errors:list<string>} */

@@ -53,6 +53,9 @@ PlayerDevelopmentService. A stable source key makes training and Match
 stimulus idempotent across retries and reloads. Match Player statistics remain
 owned by Match; season and career appearances, starts, minutes, and goals are
 derived read models over those records. Transfer does not reset development.
+Training progress accumulates across blocks instead of filling the potential
+ceiling after a short run; focused work remains visible in the selected
+attribute, while Match minutes provide a separate development stimulus.
 
 Phase 1 does not use Club facilities, coaches, or a daily per-Player tick.
 DOMAIN-009 adds bounded fatigue and Injury availability, while DOMAIN-014

@@ -68,7 +68,7 @@ final class Domain007Test extends TestCase
         self::assertTrue($first->applied());
         self::assertFalse($second->applied());
         self::assertSame($first->afterOverall(), $second->afterOverall());
-        self::assertGreaterThan($late->overallRating(), $repository->get($prodigy->id())->overallRating());
+        self::assertGreaterThan($late->attributes()->passing(), $repository->get($prodigy->id())->attributes()->passing());
         self::assertCount(1, $development->history($database, $prodigy->id()));
         self::assertSame([], array_diff($repository->get($prodigy->id())->attributes()->toArray(), array_filter($repository->get($prodigy->id())->attributes()->toArray(), static fn (int $value): bool => $value <= 99)));
     }
@@ -85,6 +85,25 @@ final class Domain007Test extends TestCase
         self::assertLessThanOrEqual($player->potential(), $updated->overallRating());
         self::assertGreaterThanOrEqual($result->attributeDeltas()['passing'] ?? 0, $result->attributeDeltas()['pace'] ?? 0);
         self::assertSame('pace', $development->state($database, $player->id())->currentFocus()?->value);
+    }
+
+    public function testRepeatedBalancedTrainingBlocksProduceBoundedButVisibleProgress(): void
+    {
+        [$services, $database] = $this->scenario('domain-007-training-pace');
+        $playerService = $services->playerModule()->service();
+        $player = $playerService->create($this->request('training-pace-player', 'regular', new PlayerAttributeSet(70, 70, 70, 70, 70, 70), 90));
+        $playerService->repository($database)->save($player);
+        $before = $player->overallRating();
+
+        for ($block = 0; $block < 10; ++$block) {
+            $start = SimulationDate::fromIsoString('2024-08-01')->addDays($block * 28);
+            $playerService->trainingService()->complete($database, new TrainingRequest($player->id(), 'pace-block-' . $block, 'balanced', $start, $start->addDays(27)));
+        }
+
+        $after = $playerService->repository($database)->get($player->id())->overallRating();
+        self::assertGreaterThan($before, $after, 'A Season of consistent training should make visible progress.');
+        self::assertLessThanOrEqual($before + 4, $after, 'Training alone must not fill a high-potential Player ceiling in one Season.');
+        self::assertCount(10, $playerService->developmentService()->history($database, $player->id()));
     }
 
     public function testMatchDevelopmentAndStatisticsArePersistedExactlyOnce(): void

@@ -27,6 +27,8 @@ use Goal\Legacy\Modules\World\Domain\SimulationDate;
 
 final class PlayerDevelopmentService
 {
+    private const TRAINING_STIMULUS_PER_WEEK = 600;
+
     public function __construct(private readonly ?EventDispatcherInterface $events = null)
     {
     }
@@ -246,7 +248,7 @@ final class PlayerDevelopmentService
         $player = (new PlayerRepository($database))->get($request->playerId());
         $weeks = max(1, intdiv($request->startDate()->daysUntil($request->endDate()), 7));
 
-        return (int) floor($weeks * 1500 * $this->curvePercent($player, $request->endDate()) * $this->potentialPercent($player) * $request->intensity()->developmentPercent() / 1000000);
+        return (int) floor($weeks * self::TRAINING_STIMULUS_PER_WEEK * $this->curvePercent($player, $request->endDate()) * $this->potentialPercent($player) * $request->intensity()->developmentPercent() / 1000000);
     }
 
     private function applyStimulusInTransaction(

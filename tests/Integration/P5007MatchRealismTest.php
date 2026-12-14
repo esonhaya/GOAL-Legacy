@@ -62,7 +62,7 @@ final class P5007MatchRealismTest extends TestCase
         $playersById = [];
         foreach ((new PlayerRepository($database))->all() as $player) { $playersById[$player->id()->value()] = $player; }
         $simulator = new MatchSimulationService($services->clubModule()->service(), new MatchSelectionService($services->clubModule()->service()));
-        $totals = ['home_goals' => 0, 'away_goals' => 0, 'home_wins' => 0, 'draws' => 0, 'away_wins' => 0, 'shots' => 0, 'shots_on_target' => 0, 'saves' => 0, 'assists' => 0, 'tackles' => 0, 'interceptions' => 0, 'blocks' => 0, 'passes_attempted' => 0, 'passes_completed' => 0, 'yellow_cards' => 0, 'red_cards' => 0, 'fouls' => 0, 'favoured_games' => 0, 'favoured_wins' => 0, 'favoured_losses' => 0, 'home_favoured' => 0, 'home_favoured_wins' => 0, 'scorelines' => []];
+        $totals = ['home_goals' => 0, 'away_goals' => 0, 'home_wins' => 0, 'draws' => 0, 'away_wins' => 0, 'max_match_goals' => 0, 'max_scoreline' => '0-0', 'max_team_goals' => 0, 'shots' => 0, 'shots_on_target' => 0, 'saves' => 0, 'assists' => 0, 'tackles' => 0, 'interceptions' => 0, 'blocks' => 0, 'passes_attempted' => 0, 'passes_completed' => 0, 'yellow_cards' => 0, 'red_cards' => 0, 'fouls' => 0, 'favoured_games' => 0, 'favoured_wins' => 0, 'favoured_losses' => 0, 'home_favoured' => 0, 'home_favoured_wins' => 0, 'scorelines' => []];
         $firstFingerprint = null;
         $samplingStarted = hrtime(true);
 
@@ -78,6 +78,11 @@ final class P5007MatchRealismTest extends TestCase
             $awayGoals = $simulation->result()->awayGoals();
             $totals['home_goals'] += $homeGoals;
             $totals['away_goals'] += $awayGoals;
+            if ($homeGoals + $awayGoals > $totals['max_match_goals']) {
+                $totals['max_match_goals'] = $homeGoals + $awayGoals;
+                $totals['max_scoreline'] = $homeGoals . '-' . $awayGoals;
+            }
+            $totals['max_team_goals'] = max($totals['max_team_goals'], $homeGoals, $awayGoals);
             if ($homeGoals > $awayGoals) { ++$totals['home_wins']; }
             elseif ($awayGoals > $homeGoals) { ++$totals['away_wins']; }
             else { ++$totals['draws']; }
@@ -187,11 +192,16 @@ final class P5007MatchRealismTest extends TestCase
         $assistRate = $totals['assists'] / max(1, $goals);
         $passAccuracy = 100 * $totals['passes_completed'] / max(1, $totals['passes_attempted']);
         $averageCards = ($totals['yellow_cards'] + $totals['red_cards']) / $matches;
+        $mostCommonScoreline = max($totals['scorelines']);
 
         if (getenv('GOAL_P5007_METRICS') === '1') {
             fwrite(STDERR, 'P5007_METRICS ' . json_encode([
                 'matches' => $matches,
                 'average_goals' => round($averageGoals, 3),
+                'most_common_scoreline_count' => $mostCommonScoreline,
+                'maximum_match_goals' => $totals['max_match_goals'],
+                'maximum_scoreline' => $totals['max_scoreline'],
+                'maximum_team_goals' => $totals['max_team_goals'],
                 'average_shots' => round($averageShots, 3),
                 'average_shots_on_target' => round($averageShotsOnTarget, 3),
                 'average_saves' => round($averageSaves, 3),
@@ -202,6 +212,8 @@ final class P5007MatchRealismTest extends TestCase
                 'average_yellows' => round($averageYellow, 3),
                 'average_reds' => round($averageRed, 3),
                 'average_cards' => round($averageCards, 3),
+                'average_assists' => round($totals['assists'] / $matches, 3),
+                'assist_rate' => round($assistRate, 3),
                 'home_away_draws' => [$totals['home_wins'], $totals['away_wins'], $totals['draws']],
                 'scorelines' => count($totals['scorelines']),
                 'favourite_games_wins_losses_upsets' => [$totals['favoured_games'], $totals['favoured_wins'], $totals['favoured_losses']],
@@ -231,12 +243,18 @@ final class P5007MatchRealismTest extends TestCase
         self::assertGreaterThan(0, $totals['favoured_games']);
         self::assertGreaterThan($totals['favoured_losses'], $totals['favoured_wins'], 'Stronger starting elevens should win more often while still suffering credible upsets.');
         self::assertGreaterThan(0, $totals['favoured_losses']);
+        self::assertLessThan(100, $mostCommonScoreline, 'No scoreline should dominate the simulated season.');
+        self::assertLessThanOrEqual(11, $totals['max_match_goals'], 'A record-scale score must remain a rare, bounded outlier.');
+        self::assertLessThanOrEqual(9, $totals['max_team_goals']);
 
         $completed = $services->matchModule()->service()->simulate($database, $fixtures[1]->id());
         $teamStatistics = (new MatchStoryService())->teamStatistics($database, $completed);
         self::assertSame('pass_volume', $teamStatistics['possession_basis']);
         self::assertSame(100, $teamStatistics['home']['possession'] + $teamStatistics['away']['possession']);
         self::assertGreaterThan(0, $teamStatistics['home']['passes_attempted'] + $teamStatistics['away']['passes_attempted']);
+
+        self::assertFalse((new MatchStoryService())->teamStatistics($database, $fixtures[2])['available'], 'Unplayed Matches must not present a fabricated possession split.');
+        self::assertFalse((new MatchStoryService())->teamLineups($database, $fixtures[2])['available'], 'Unplayed Matches must not present a fabricated Matchday XI.');
     }
 
     private function fingerprint(object $simulation): array

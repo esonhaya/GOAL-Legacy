@@ -515,7 +515,7 @@ final class MatchSimulationService
             $goalkeeperSkill = $goalkeeper === null
                 ? 62.0
                 : ($goalkeeper->attributes()->defending() * 0.65) + ($goalkeeper->attributes()->physicality() * 0.35);
-            $conversionChance = min(0.42, max(0.14, 0.33 + (($shooterPlayer->attributes()->shooting() - $goalkeeperSkill) * 0.004)));
+            $conversionChance = min(0.38, max(0.14, 0.33 + (($shooterPlayer->attributes()->shooting() - $goalkeeperSkill) * 0.004)));
             if ($this->unit($matchId . '|' . $side . '|shot-outcome|' . $index) < $conversionChance) {
                 $actionKey = 'goal|' . $side . '|' . $minute . '|' . $index;
                 $assist = $this->assistAtMinute($matchId . '|shot|' . $side, $activeAttackers, $shooter, $minute, $index, $controlledPlayers, $controlledRoles, $actionKey);

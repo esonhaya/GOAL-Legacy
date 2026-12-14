@@ -140,7 +140,7 @@ final class GraphicalShellTest extends TestCase
             self::assertStringContainsString('PRE-MATCH', $preMatch['body']);
             self::assertStringContainsString('Selection confirmed at kickoff', $preMatch['body']);
             self::assertStringContainsString('Match position', $preMatch['body']);
-            preg_match('/name="token" value="([^"]+)"/', $preMatch['body'], $advanceToken);
+            preg_match('/name="action" value="advance_match"><input type="hidden" name="save" value="[^"]+"><input type="hidden" name="match" value="[^"]+"><input type="hidden" name="token" value="([^"]+)"/', $preMatch['body'], $advanceToken);
             self::assertNotEmpty($advanceToken[1] ?? null);
             $advance = $this->application->handle('POST', '/', [], [
                 'action' => 'advance_match', 'save' => $save, 'match' => $fixture->id()->value(), 'token' => $advanceToken[1],

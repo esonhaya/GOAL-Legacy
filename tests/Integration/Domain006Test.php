@@ -74,7 +74,7 @@ final class Domain006Test extends TestCase
 
     public function testMatchResultTransactionRollsBackWhenHighlightWriteFails(): void
     {
-        [$services, $database, $season] = $this->scenario('domain-006-rollback'); $matchService = $services->matchModule()->service(); $matches = $matchService->generateFixtures($database, 'premier-league', $season->id()); $match = $matches[0]; $matchService->highlightRepository($database);
+        [$services, $database, $season] = $this->scenario('domain-006-rollback'); $services->playerModule()->service()->populationService()->populate($database, $season, 6006); $matchService = $services->matchModule()->service(); $matches = $matchService->generateFixtures($database, 'premier-league', $season->id()); $match = $matches[0]; $matchService->highlightRepository($database);
         $database->connection()->exec("CREATE TRIGGER fail_match_highlight_write BEFORE INSERT ON match_highlights BEGIN SELECT RAISE(ABORT, 'forced highlight failure'); END");
         try { $matchService->simulate($database, $match->id()); self::fail('Forced highlight failure should abort Match processing.'); } catch (PDOException $exception) { self::assertStringContainsString('forced highlight failure', $exception->getMessage()); }
         self::assertSame(MatchStatus::Scheduled, (new MatchRepository($database))->get($match->id())->status()); self::assertSame([], $matchService->statRepository($database)->byMatch($match->id())); self::assertSame([], $matchService->highlightRepository($database)->byMatch($match->id())); self::assertSame(0, array_sum(array_map(static fn (array $row): int => $row['played'], $matchService->standings($database, 'premier-league', $season->id()))));

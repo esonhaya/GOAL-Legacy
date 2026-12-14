@@ -122,6 +122,7 @@ final class Domain007Test extends TestCase
     public function testMatchTransactionRollsBackDevelopmentWithMatchWrites(): void
     {
         [$services, $database, $season] = $this->scenario('domain-007-rollback');
+        $services->playerModule()->service()->populationService()->populate($database, $season, 7007);
         $matchService = $services->matchModule()->service();
         $match = $matchService->generateFixtures($database, 'premier-league', $season->id())[0];
         $matchService->highlightRepository($database);
